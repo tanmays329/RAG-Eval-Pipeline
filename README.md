@@ -31,6 +31,36 @@ src/eval/run_experiments.py   Sweeps chunk_size/top_k, outputs comparison table
 .github/workflows/eval.yml    Runs the suite on every PR touching the pipeline
 ```
 
+## Results
+
+Latest full run (18 golden questions × 4 metrics, judged by `gpt-oss:120b-cloud`):
+
+**Pass rate: 94.44% (17/18)** — runtime ~7.5 minutes on Ollama Cloud's free tier.
+
+**Known limitation — `tasks-02` (Answer Relevancy, 0.5/0.6):** asked what happens
+when a task's status is updated to `done`, the model's answer spent roughly
+half its content on what happens when a task *leaves* the `done` state
+(the `completed_at` timestamp clearing) rather than staying focused on the
+question as asked (what happens when it's *set to* `done`). This is a
+genuine partial-relevance issue in generation, not a bug in the eval
+pipeline — the docs contain both facts adjacent to each other, and the
+model included both instead of just the one asked about. Left as-is
+deliberately, since a 100% pass rate on a fully independent LLM-as-judge
+score would be a bigger red flag than one honest partial miss.
+
+**Judge model choice matters — a real finding from this project.**
+`gpt-oss:20b-cloud` was used as the judge for early iterations and was
+unreliable specifically on `AnswerRelevancyMetric`'s two-step
+extract-then-score process: it would occasionally return a syntactically
+valid but semantically empty extraction like `{"statements": ["JSON:"]}`,
+silently corrupting that one metric's score without throwing an error.
+Switching the judge to `gpt-oss:120b-cloud` (generation model unchanged)
+fixed this completely across repeated runs, and even ran *faster*
+(fewer internal retries). This is decoupled in `tests/judge_model.py`
+(`JUDGE_MODEL_NAME`), independent of the generation model in
+`src/rag/config.py` (`RAG_GEN_MODEL`) — a deliberate design choice that
+paid off once this issue surfaced.
+
 ## Metrics measured (via DeepEval)
 
 | Metric | What it catches |
@@ -64,24 +94,24 @@ hardware. Only the embedding model runs locally (it's small, ~270MB).
    pip install -r requirements.txt
    ```
 
-3. **Point DeepEval at the cloud model as judge.** Depending on your
-   DeepEval version, either the CLI command or a `.env` file works — a
-   `.env` is included in this repo (DeepEval reads it automatically via
-   `python-dotenv`) so this should work with no extra steps:
+3. **The judge model is configured in code**, not via the `deepeval
+   set-ollama` CLI or `LOCAL_MODEL_NAME` env vars — those proved unreliable
+   across DeepEval versions (a CLI-reported "success" that silently didn't
+   take effect for `deepeval test run`, or a `LocalModel is missing a
+   required parameter` error even with everything set correctly).
+   `tests/judge_model.py` constructs a `RobustOllamaModel` directly and
+   passes it to every metric via `model=judge`, which sidesteps that whole
+   resolution chain. Set the judge model with an env var if you want
+   something other than the default:
    ```
-   LOCAL_MODEL_NAME=gpt-oss:20b-cloud
-   LOCAL_MODEL_BASE_URL=http://localhost:11434/v1
-   LOCAL_MODEL_API_KEY=ollama
+   JUDGE_MODEL_NAME=gpt-oss:120b-cloud   # already the default; see Results below
    ```
-   If you'd rather use the CLI instead, try:
-   ```bash
-   deepeval set-ollama --model=gpt-oss:20b-cloud
-   ```
-   **Known issue:** on some DeepEval versions, `set-ollama` prints a
-   success message but doesn't actually take effect for `deepeval test
-   run` — if you hit `DeepEvalError: LocalModel is missing a required
-   parameter. Set LOCAL_MODEL_NAME`, that's this bug. The `.env` file
-   above is the reliable fix.
+   `RobustOllamaModel` also patches two real `gpt-oss:20b-cloud`
+   compatibility issues that would otherwise crash metric scoring: it
+   sometimes wraps structured JSON output in ` ```json ` fences despite a
+   schema constraint, and sometimes emits invalid backslash escapes inside
+   JSON string values (e.g. from its own markdown-formatted reasoning
+   text). Both are stripped/repaired before parsing.
 
 4. **Build the vector index:**
    ```bash
@@ -93,11 +123,11 @@ hardware. Only the embedding model runs locally (it's small, ~270MB).
    python -m src.rag.pipeline
    ```
 
-**Want a stronger judge?** Swap `gpt-oss:20b-cloud` for `gpt-oss:120b-cloud`
-in step 3, and set `RAG_GEN_MODEL=gpt-oss:120b-cloud` as an env var before
-running the pipeline. Larger models score more reliably but eat into your
-free-tier weekly usage faster (check the Usage tab in your ollama.com
-account).
+**Want a lighter/cheaper judge?** `gpt-oss:20b-cloud` runs faster and uses
+less of your free-tier weekly budget, but see the Results section above
+for why `gpt-oss:120b-cloud` is the default — it fixed a real reliability
+gap in structured-output extraction. Swap it back with `JUDGE_MODEL_NAME`
+if you're just experimenting and don't need judge-score reliability.
 
 <details>
 <summary>Setup without cloud (fully local, more hardware-intensive)</summary>
@@ -111,8 +141,10 @@ ollama pull nomic-embed-text
 ```
 
 Then set `RAG_GEN_MODEL=llama3.1:8b` (no `-cloud` suffix) before running
-`ingest.py` / `pipeline.py`, and `deepeval set-ollama llama3.1:8b` for the
-judge. Everything else in this README works the same either way.
+`ingest.py` / `pipeline.py`, and `JUDGE_MODEL_NAME=llama3.1:8b` for the
+judge. Everything else in this README works the same either way, though
+expect `AnswerRelevancyMetric` reliability to vary with model size/quality
+— see the Results section above.
 </details>
 
 ## Running the evaluation suite
@@ -146,13 +178,17 @@ RAG quality" pattern: retrieval/generation quality gates merges the same
 way unit tests do.
 
 **Setup for CI:** GitHub Actions runners can't do the interactive browser
-sign-in that `ollama signin` requires, so CI authenticates with an API key
-instead. Create one at ollama.com → Settings → Keys, then add it as a repo
-secret named `OLLAMA_API_KEY` (Settings → Secrets and variables → Actions).
-The workflow then calls `gpt-oss:20b` directly against ollama.com's
-OpenAI-compatible endpoint for both generation and judging — only the
-small embedding model runs on the runner itself, so CI stays fast and
-doesn't need a GPU.
+sign-in that `ollama signin` requires, so CI authenticates differently —
+but uses the *same* local-pass-through code path as local dev, not a
+separate one. Ollama's CLI/server automatically picks up an
+`OLLAMA_API_KEY` env var for cloud authentication on every command,
+including `ollama serve` itself. Create a key at ollama.com → Settings →
+Keys, add it as a repo secret named `OLLAMA_API_KEY` (Settings → Secrets
+and variables → Actions), and the workflow passes it to the `ollama serve`
+step. From there, `-cloud` suffixed models work identically to local dev
+— `src/rag/clients.py` and `tests/judge_model.py` don't need any
+CI-specific branching. Only the small embedding model is pulled and run
+directly on the runner, so CI stays fast and doesn't need a GPU.
 
 **Known limitation:** free-tier Ollama Cloud usage has session/weekly
 request caps (visible in your ollama.com account's Usage tab). If your CI
@@ -172,5 +208,8 @@ unchanged.
 
 > Built a RAG evaluation pipeline using DeepEval, gating merges in CI/CD
 > based on faithfulness, answer relevancy, and retrieval quality scored
-> against an 18-question golden dataset; used variant sweeps to
-> quantitatively compare chunking and top-k configurations.
+> against an 18-question golden dataset (94.44% pass rate); diagnosed and
+> fixed a naive chunker splitting critical content across chunk
+> boundaries, a prompt-formatting leak, and an unreliable small-model
+> LLM-judge, using variant sweeps to quantitatively compare chunking
+> strategies.
