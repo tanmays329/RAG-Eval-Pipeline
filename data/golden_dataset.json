@@ -1,0 +1,110 @@
+[
+  {
+    "id": "auth-01",
+    "question": "How many active API keys can a workspace have at once?",
+    "expected_answer": "A workspace can have up to 5 active API keys at once, which allows rotating a key without downtime.",
+    "expected_source": "01_authentication.md"
+  },
+  {
+    "id": "auth-02",
+    "question": "What error code is returned if my API key doesn't have permission for an action?",
+    "expected_answer": "A 403 Forbidden response with the error code insufficient_scope is returned when the action is outside the key's scope.",
+    "expected_source": "01_authentication.md"
+  },
+  {
+    "id": "auth-03",
+    "question": "How long do OAuth access tokens last before they need to be refreshed?",
+    "expected_answer": "OAuth access tokens expire after 1 hour and must be refreshed using the refresh_token grant type.",
+    "expected_source": "01_authentication.md"
+  },
+  {
+    "id": "rate-01",
+    "question": "What is the rate limit for the Pro plan?",
+    "expected_answer": "The Pro plan allows 500 requests per minute, with a burst limit up to 750.",
+    "expected_source": "02_rate_limits.md"
+  },
+  {
+    "id": "rate-02",
+    "question": "What status code is returned when I exceed my rate limit, and what should I do?",
+    "expected_answer": "A 429 Too Many Requests status is returned with error code rate_limit_exceeded and a retry_after field. You should use exponential backoff with jitter rather than retrying immediately.",
+    "expected_source": "02_rate_limits.md"
+  },
+  {
+    "id": "rate-03",
+    "question": "Do bulk endpoint requests count against my rate limit the same way as individual requests?",
+    "expected_answer": "No. Bulk endpoints count as a single request against the rate limit regardless of how many items are in the batch, up to a maximum of 500 items per bulk request.",
+    "expected_source": "02_rate_limits.md"
+  },
+  {
+    "id": "tasks-01",
+    "question": "What fields are required to create a task?",
+    "expected_answer": "project_id and title are required to create a task.",
+    "expected_source": "03_tasks_endpoint.md"
+  },
+  {
+    "id": "tasks-02",
+    "question": "What happens when a task's status is updated to done?",
+    "expected_answer": "A completed_at timestamp is automatically set when status is updated to done, and it is cleared if the status is later changed away from done.",
+    "expected_source": "03_tasks_endpoint.md"
+  },
+  {
+    "id": "tasks-03",
+    "question": "Is deleting a task permanent by default?",
+    "expected_answer": "No, by default DELETE soft-deletes the task, which can be restored within 30 days via the restore endpoint. Passing ?permanent=true deletes it immediately and this cannot be undone.",
+    "expected_source": "03_tasks_endpoint.md"
+  },
+  {
+    "id": "tasks-04",
+    "question": "How deep can subtasks be nested?",
+    "expected_answer": "Subtasks can be nested up to 3 levels deep.",
+    "expected_source": "03_tasks_endpoint.md"
+  },
+  {
+    "id": "page-01",
+    "question": "What is the maximum limit value for a paginated list request?",
+    "expected_answer": "The maximum value for the limit parameter is 100, with a default of 20.",
+    "expected_source": "04_pagination.md"
+  },
+  {
+    "id": "page-02",
+    "question": "How long is a pagination cursor valid for?",
+    "expected_answer": "A cursor is only valid for 24 hours after being issued; using an expired one returns a 400 Bad Request with error code expired_cursor.",
+    "expected_source": "04_pagination.md"
+  },
+  {
+    "id": "webhook-01",
+    "question": "How does TaskFlow verify that a webhook request is authentic?",
+    "expected_answer": "Every webhook request includes an X-TaskFlow-Signature header, an HMAC-SHA256 hash of the raw request body using the webhook signing secret, which should be verified before processing.",
+    "expected_source": "05_webhooks.md"
+  },
+  {
+    "id": "webhook-02",
+    "question": "What happens if my webhook endpoint keeps failing?",
+    "expected_answer": "TaskFlow retries with exponential backoff (1 min, 5 min, 30 min, 2 hours, 12 hours), and after 5 failed attempts the webhook is automatically disabled and an email notification is sent. It must be manually re-enabled.",
+    "expected_source": "05_webhooks.md"
+  },
+  {
+    "id": "webhook-03",
+    "question": "How many webhook endpoints can a workspace have?",
+    "expected_answer": "A workspace can have up to 15 webhook endpoints.",
+    "expected_source": "05_webhooks.md"
+  },
+  {
+    "id": "err-01",
+    "question": "What's the difference between a 403 and a 404 response in the TaskFlow API?",
+    "expected_answer": "403 means you're authenticated but your key's scope doesn't permit the action. TaskFlow intentionally returns 404 instead of 403 for resources outside your workspace, to avoid leaking information about whether they exist.",
+    "expected_source": "06_errors.md"
+  },
+  {
+    "id": "err-02",
+    "question": "How can I safely retry a POST request without creating a duplicate resource?",
+    "expected_answer": "Supply an Idempotency-Key header with a unique value. If a request with the same key is received again within 24 hours, the original response is returned instead of creating a duplicate.",
+    "expected_source": "06_errors.md"
+  },
+  {
+    "id": "err-03",
+    "question": "What should I do if I get a 500 error that keeps happening?",
+    "expected_answer": "500 errors are logged automatically and the team is alerted. If it persists, contact support with the request_id from the response headers.",
+    "expected_source": "06_errors.md"
+  }
+]

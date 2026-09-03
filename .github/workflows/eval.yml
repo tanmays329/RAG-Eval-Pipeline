@@ -1,0 +1,68 @@
+name: RAG Quality Gate
+
+# Runs the DeepEval regression suite whenever the RAG pipeline, docs corpus,
+# or golden dataset change -- gating merges on retrieval/generation quality,
+# not just code correctness.
+on:
+  pull_request:
+    paths:
+      - "src/rag/**"
+      - "data/**"
+      - "tests/**"
+  push:
+    branches: [main]
+    paths:
+      - "src/rag/**"
+      - "data/**"
+      - "tests/**"
+  workflow_dispatch: {}
+
+jobs:
+  rag-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Ollama
+        run: curl -fsSL https://ollama.com/install.sh | sh
+
+      - name: Start Ollama server
+        # OLLAMA_API_KEY is picked up automatically by the Ollama server for
+        # cloud authentication -- no interactive `ollama signin` needed.
+        # This lets both generation (src/rag/clients.py) and the DeepEval
+        # judge (tests/judge_model.py) call "-cloud" suffixed models through
+        # this same local server, identically to local dev.
+        env:
+          OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
+        run: |
+          nohup ollama serve > ollama.log 2>&1 &
+          sleep 5
+
+      - name: Pull embedding model
+        # Only the (small) embedding model runs locally on the runner.
+        # Generation and judging happen on Ollama Cloud, so no large model
+        # download/inference happens on this CPU runner.
+        run: ollama pull nomic-embed-text
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build vector index
+        run: python -m src.rag.ingest
+
+      - name: Run DeepEval regression suite
+        run: deepeval test run tests/test_rag_eval.py --junitxml=results/junit.xml
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepeval-results
+          path: results/

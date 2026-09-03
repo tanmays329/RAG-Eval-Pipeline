@@ -1,0 +1,12 @@
+.chroma/
+__pycache__/
+*.pyc
+.env
+results/*.csv
+results/*.md
+results/*.xml
+.deepeval-cache.json
+
+venv/
+
+.deepeval/
