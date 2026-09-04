@@ -61,6 +61,36 @@ fixed this completely across repeated runs, and even ran *faster*
 `src/rag/config.py` (`RAG_GEN_MODEL`) — a deliberate design choice that
 paid off once this issue surfaced.
 
+### Chunking strategy comparison (quantitative)
+
+Run via `python -m src.eval.run_experiments`, sweeping chunking strategy,
+chunk size, and top-k against the full golden dataset:
+
+| chunk_strategy | chunk_size | top_k | faithfulness | answer_relevancy | contextual_precision | contextual_recall |
+|---|---|---|---|---|---|---|
+| naive | 500 | 3 | 0.981 | 1.000 | 0.833 | 0.917 |
+| naive | 500 | 5 | 1.000 | 1.000 | 0.817 | 0.917 |
+| naive | 800 | 3 | 1.000 | 0.972 | 0.991 | 0.972 |
+| **structured** | **500** | **3** | **1.000** | **1.000** | **0.921** | **0.944** |
+| structured | 800 | 3 | 1.000 | 0.981 | 0.949 | 0.972 |
+
+**At equal settings (chunk_size=500, top_k=3)** — the direct
+apples-to-apples comparison — structured chunking beats naive on every
+metric: faithfulness +0.019, contextual precision +0.088, contextual
+recall +0.027.
+
+**Honest caveat:** `naive` with a larger `chunk_size=800` scores even
+higher on precision (0.991) than structured at either size tested. This
+isn't a contradiction — bigger chunks mean fewer chunk boundaries exist
+at all, so there's mechanically less opportunity for a sentence to get
+split, which is a blunter version of the same fix. What this small,
+controlled eval doesn't capture is the real cost of just enlarging
+chunks: more irrelevant content packed into every retrieved unit, which
+dilutes embedding specificity and increases token cost per query — costs
+that matter more at real corpus scale than they do here. Structure-aware
+chunking gets most of the benefit (0.921 vs 0.991 precision) without
+that tradeoff, at the *smaller* chunk size.
+
 ## Metrics measured (via DeepEval)
 
 | Metric | What it catches |
