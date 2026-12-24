@@ -234,12 +234,3 @@ Swap `data/docs/*.md` for your own documents, then rewrite
 corpus. Everything downstream (ingestion, pipeline, tests, CI) works
 unchanged.
 
-## Resume framing
-
-> Built a RAG evaluation pipeline using DeepEval, gating merges in CI/CD
-> based on faithfulness, answer relevancy, and retrieval quality scored
-> against an 18-question golden dataset (94.44% pass rate); diagnosed and
-> fixed a naive chunker splitting critical content across chunk
-> boundaries, a prompt-formatting leak, and an unreliable small-model
-> LLM-judge, using variant sweeps to quantitatively compare chunking
-> strategies.
